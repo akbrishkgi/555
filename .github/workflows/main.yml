@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       video_url:
-        description: "URL Download Langsung Video"
+        description: 'URL Video (Direct Link MP4 atau Link Google Drive)'
         required: true
         type: string
 
@@ -21,25 +21,46 @@ jobs:
             exit 1
           fi
 
-      - name: Install FFmpeg
+      - name: Install FFmpeg & Tools Unduh
         run: |
           sudo apt update
-          sudo apt install -y ffmpeg curl
+          sudo DEBIAN_FRONTEND=noninteractive apt install -y ffmpeg curl python3-pip
+          python3 -m pip install --break-system-packages gdown
 
       - name: Unduh File Video
         run: |
-          echo "Mengunduh file video..."
-          curl -L -o GTA_5_Test_3min.mp4 "${{ inputs.video_url }}"
-          ls -lh GTA_5_Test_3min.mp4
+          URL="${{ inputs.video_url }}"
+          echo "Memproses download dari URL: $URL"
+
+          # Jika link berasal dari Google Drive, gunakan gdown (otomatis bypass konfirmasi virus scan)
+          if echo "$URL" | grep -q "drive.google.com"; then
+            echo "Terdeteksi link Google Drive. Mengunduh dengan gdown..."
+            gdown "$URL" -O stream_video.mp4 --fuzzy
+          else
+            echo "Mengunduh file langsung via curl..."
+            curl -L -o stream_video.mp4 "$URL"
+          fi
+
+          # Validasi apakah file benar-benar file video valid
+          echo "Ukuran file hasil unduhan:"
+          ls -lh stream_video.mp4
+          
+          if ! ffprobe -v error stream_video.mp4; then
+            echo "::error::File yang diunduh bukan video MP4 yang valid! Kemungkinan link tidak bisa diakses publik atau berupa halaman web."
+            echo "Isi file yang terunduh:"
+            head -n 20 stream_video.mp4
+            exit 1
+          fi
+          echo "Video terverifikasi valid! Siap live streaming."
 
       - name: Mulai Live Streaming ke YouTube (Looping)
         env:
           STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
         run: |
           echo "Memulai siaran langsung ke YouTube..."
-          # -hide_banner dan -loglevel error memastikan URL RTMP dan Stream Key TIDAK TERCETAK di log sama sekali
+          # -hide_banner dan -loglevel error memastikan Stream Key dan URL RTMP TIDAK TERCETAK di log
           ffmpeg -hide_banner -loglevel error \
-            -re -stream_loop -1 -i GTA_5_Test_3min.mp4 \
+            -re -stream_loop -1 -i stream_video.mp4 \
             -c:v libx264 -preset veryfast -b:v 3000k -maxrate 3000k -bufsize 6000k \
             -pix_fmt yuv420p -g 60 -c:a aac -b:a 128k -ar 44100 \
             -f flv "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY"
