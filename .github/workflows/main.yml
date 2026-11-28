@@ -4,11 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       video_url:
-        description: 'URL Download Langsung Video (Direct link / GDrive direct link)'
-        required: true
-        type: string
-      stream_key:
-        description: 'YouTube Stream Key'
+        description: "URL Download Langsung Video"
         required: true
         type: string
 
@@ -18,6 +14,13 @@ jobs:
     timeout-minutes: 360 # 6 jam streaming nonstop
 
     steps:
+      - name: Validasi Secret Stream Key
+        run: |
+          if [ -z "${{ secrets.YOUTUBE_STREAM_KEY }}" ]; then
+            echo "::error::Secret YOUTUBE_STREAM_KEY belum dibuat di Settings -> Secrets and variables -> Actions!"
+            exit 1
+          fi
+
       - name: Install FFmpeg
         run: |
           sudo apt update
@@ -26,16 +29,17 @@ jobs:
       - name: Unduh File Video
         run: |
           echo "Mengunduh file video..."
-          curl -L -o stream_video.mp4 "${{ github.event.inputs.video_url }}"
-          ls -lh stream_video.mp4
+          curl -L -o GTA_5_Test_3min.mp4 "${{ inputs.video_url }}"
+          ls -lh GTA_5_Test_3min.mp4
 
       - name: Mulai Live Streaming ke YouTube (Looping)
+        env:
+          STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
         run: |
-          STREAM_KEY="${{ github.event.inputs.stream_key }}"
-          
           echo "Memulai siaran langsung ke YouTube..."
-          # -stream_loop -1 membuat video berulang otomatis tanpa putus
-          ffmpeg -re -stream_loop -1 -i stream_video.mp4 \
+          # -hide_banner dan -loglevel error memastikan URL RTMP dan Stream Key TIDAK TERCETAK di log sama sekali
+          ffmpeg -hide_banner -loglevel error \
+            -re -stream_loop -1 -i GTA_5_Test_3min.mp4 \
             -c:v libx264 -preset veryfast -b:v 3000k -maxrate 3000k -bufsize 6000k \
             -pix_fmt yuv420p -g 60 -c:a aac -b:a 128k -ar 44100 \
             -f flv "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY"
