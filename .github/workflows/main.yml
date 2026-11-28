@@ -32,10 +32,23 @@ jobs:
           URL="${{ inputs.video_url }}"
           echo "Memproses download dari URL: $URL"
 
-          # Jika link berasal dari Google Drive, gunakan gdown (otomatis bypass konfirmasi virus scan)
+          # Jika link berasal dari Google Drive, ekstrak ID dan unduh
           if echo "$URL" | grep -q "drive.google.com"; then
-            echo "Terdeteksi link Google Drive. Mengunduh dengan gdown..."
-            gdown "$URL" -O stream_video.mp4 --fuzzy
+            echo "Terdeteksi link Google Drive. Mengekstrak ID..."
+            FILE_ID=$(echo "$URL" | sed -n 's/.*\/d\/\([^\/]*\).*/\1/p')
+            if [ -z "$FILE_ID" ]; then
+              FILE_ID=$(echo "$URL" | sed -n 's/.*id=\([^&]*\).*/\1/p')
+            fi
+            echo "Google Drive ID: $FILE_ID"
+            
+            # Coba unduh via direct Google CDN link
+            curl -L -o stream_video.mp4 "https://drive.usercontent.google.com/download?id=${FILE_ID}&export=download"
+            
+            # Jika file kosong atau terlalu kecil, gunakan gdown sebagai fallback
+            if [ ! -s stream_video.mp4 ] || [ $(wc -c < stream_video.mp4) -lt 1000000 ]; then
+              echo "Mencoba alternatif dengan gdown..."
+              gdown "$FILE_ID" -O stream_video.mp4
+            fi
           else
             echo "Mengunduh file langsung via curl..."
             curl -L -o stream_video.mp4 "$URL"
@@ -46,7 +59,7 @@ jobs:
           ls -lh stream_video.mp4
           
           if ! ffprobe -v error stream_video.mp4; then
-            echo "::error::File yang diunduh bukan video MP4 yang valid! Kemungkinan link tidak bisa diakses publik atau berupa halaman web."
+            echo "::error::File yang diunduh bukan video MP4 yang valid! Periksa izin share link Google Drive (pastikan: Anyone with the link)."
             echo "Isi file yang terunduh:"
             head -n 20 stream_video.mp4
             exit 1
